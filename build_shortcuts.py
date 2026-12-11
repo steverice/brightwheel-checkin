@@ -136,6 +136,17 @@ ENV_KEYS = {
 }
 
 
+# The school's QR code comes in two forms carrying the same two values: the
+# JSON on the sign-in tablet, and a web link that a phone's camera opens in
+# Brightwheel. Either is stored as scanned; the link is what gets drawn back.
+SCHOOL_LINK = "https://schools.mybrightwheel.com/quick-scan-check-in"
+
+
+def school_code_pattern(key: str) -> str:
+    """Match `key` in either form of the school code; group 1 is its value."""
+    return rf'(?:"{key}"\s*:\s*"|[?&]{key}=)([^"&#\s]+)'
+
+
 def load_env(path: str | Path) -> dict[str, str]:
     """Read a KEY=VALUE .env for debug builds.
 
@@ -733,14 +744,13 @@ def build(env: dict[str, str] | None = None) -> tuple[str, dict[str, Any]]:
     actions.append(
         act("is.workflow.actions.setvariable", WFVariableName="Direction", WFInput=attach(out(u_mout, "Text")))
     )
-    # Puts the school's code back on screen as the QR it was scanned from, and
-    # scans one when nothing is stored yet. What is stored is the scanned
-    # payload verbatim, so the image this draws is the one taped up by the
-    # door — which is the point: a second phone can be set up from it, and it
-    # is a way back into the Brightwheel app when the shortcut is the thing
-    # misbehaving. It is not a secret being spread any further than it already
-    # is; the same string sits in this shortcut's own storage, which its owner
-    # can read. Sends nothing to Brightwheel either way, so priming a second
+    # Puts the school's code back on screen as a QR code, and scans one when
+    # nothing is stored yet. It is always drawn as the web link, whichever form
+    # was scanned, because a phone's camera can open that: a second phone can
+    # be set up from it, and it is a way into the Brightwheel app when the
+    # shortcut is the thing misbehaving. It is not a secret being spread any
+    # further than it already is; the same values sit in this shortcut's own
+    # storage, which its owner can read. Sends nothing to Brightwheel either way, so priming a second
     # phone at the school costs neither a sign-in nor a check-in.
     actions.append(
         act(
@@ -824,15 +834,15 @@ def build(env: dict[str, str] | None = None) -> tuple[str, dict[str, Any]]:
     )
     actions.append(act("is.workflow.actions.conditional", UUID=next(i), GroupingIdentifier=g_scan, WFControlFlowMode=2))
 
-    c_shown = actions.count_matches(var("Shown Code"))
+    c_shown = actions.count_matches(var("Shown Code"), school_code_pattern("secret"))
     g_qr = next(i)
     actions.append(
         comment(
             "Draw the code, or say there is none.\n"
-            "- Condition counts the variable both branches above set, so a scan "
-            "that was dismissed lands here rather than in the QR action\n"
-            "- Drawing back what was just scanned is the confirmation that it "
-            "was read and stored whole"
+            "- Condition counts a school secret in the variable both branches "
+            "above set, so a dismissed scan or some other QR code is not drawn\n"
+            "- The two values are read out and drawn as the link a phone's "
+            "camera can open"
         )
     )
     actions.append(
@@ -846,12 +856,37 @@ def build(env: dict[str, str] | None = None) -> tuple[str, dict[str, Any]]:
             WFInput=cond_input(out(c_shown, "Count")),
         )
     )
+    for key, varname in (("secret", "Shown Secret"), ("school_id", "Shown School Id")):
+        u_m, u_g = next(i), next(i)
+        actions.append(
+            act(
+                "is.workflow.actions.text.match",
+                UUID=u_m,
+                WFMatchTextPattern=school_code_pattern(key),
+                text=ts(var("Shown Code")),
+            )
+        )
+        actions.append(
+            act(
+                "is.workflow.actions.text.match.getgroup",
+                UUID=u_g,
+                WFGroupIndex="1",
+                matches=attach(out(u_m, "Matches")),
+            )
+        )
+        actions.append(
+            act(
+                "is.workflow.actions.setvariable",
+                WFVariableName=varname,
+                WFInput=attach(out(u_g, "Matched Text Group")),
+            )
+        )
     u_qri = next(i)
     # Low error correction. The redundancy in a QR code buys tolerance for
     # physical insult — creases, glare, a torn corner, a bad angle — and this
     # code is drawn on a phone screen and read off it, so it has none to
-    # survive. What the levels do cost is size: the payload is 127 bytes, which
-    # fits a version 6 symbol (41x41) at Low but needs a version 8 (49x49) at
+    # survive. What the levels do cost is size: the link is 144 bytes, which
+    # fits a version 7 symbol (45x45) at Low but needs a version 8 (49x49) at
     # the action's Medium default. Low spends that budget on bigger modules
     # instead, which is the thing that actually helps a camera.
     actions.append(
@@ -860,7 +895,7 @@ def build(env: dict[str, str] | None = None) -> tuple[str, dict[str, Any]]:
             UUID=u_qri,
             CustomOutputName="School Code QR",
             WFQRErrorCorrectionLevel="Low",
-            WFText=ts(var("Shown Code")),
+            WFText=ts(f"{SCHOOL_LINK}?secret=", var("Shown Secret"), "&school_id=", var("Shown School Id")),
         )
     )
     actions.append(act("is.workflow.actions.previewdocument", WFInput=attach(out(u_qri, "School Code QR"))))
@@ -868,9 +903,10 @@ def build(env: dict[str, str] | None = None) -> tuple[str, dict[str, Any]]:
     actions.append(
         act(
             "is.workflow.actions.notification",
-            WFNotificationActionTitle=ts("Still no school code saved"),
+            WFNotificationActionTitle=ts("No school code to show"),
             WFNotificationActionBody=ts(
-                "Nothing was scanned. A check-in run at the school scans the code by the door and keeps it."
+                "No school check-in code was scanned or saved. If some other code was saved, choose "
+                '"Forget saved sign-in and school code", then scan the one by the door.'
             ),
         )
     )
@@ -2408,7 +2444,10 @@ def build(env: dict[str, str] | None = None) -> tuple[str, dict[str, Any]]:
                 "is.workflow.actions.gettext",
                 UUID=u_seed,
                 CustomOutputName="Debug School Code",
-                WFTextActionText=json.dumps(
+                # BRIGHTWHEEL_SCHOOL_CODE stands in for the whole scanned
+                # string, so a test can seed a form other than the JSON.
+                WFTextActionText=env.get("BRIGHTWHEEL_SCHOOL_CODE")
+                or json.dumps(
                     {
                         "secret": env["BRIGHTWHEEL_SCHOOL_SECRET"],
                         "school_id": env["BRIGHTWHEEL_SCHOOL_ID"],
@@ -2498,7 +2537,7 @@ def build(env: dict[str, str] | None = None) -> tuple[str, dict[str, Any]]:
             act(
                 "is.workflow.actions.text.match",
                 UUID=u_m,
-                WFMatchTextPattern=rf'"{key}"\s*:\s*"([^"]+)"',
+                WFMatchTextPattern=school_code_pattern(key),
                 text=ts(var("School Code")),
             )
         )

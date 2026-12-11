@@ -707,6 +707,29 @@ def test_a_rotated_secret_on_the_roster_call_recovers(s):
     assert len(_roster_requests(s)) > 1, "a rotated secret should make the run ask for the roster again"
 
 
+def test_a_school_code_scanned_as_a_link_works(s):
+    """The school's newer QR code is a web link that carries the same two values as the JSON one.
+
+    A test build cannot scan, so a copy of Attendance is seeded with the link
+    in place of the JSON and run the way a wrapper runs it.
+    """
+    link = f"https://schools.mybrightwheel.com/quick-scan-check-in?secret=test-link-secret&school_id={SCHOOL_ID}"
+    name = s.unique_name("Attendance Link Code")
+    path = testbuild.build_attendance_copy(name, s.mock.base, {"BRIGHTWHEEL_SCHOOL_CODE": link})
+    s.sim.install(path, expect_name=name)
+    probe, probe_path = testbuild.build_run_probe(name, "in")
+    s.sim.install(probe_path, expect_name=probe)
+
+    s.mock.load(Scenario(roster=ROSTER_ROWS, states={CHILD_A: "out", CHILD_B: "out"}))
+    s.run_and_settle(probe)
+
+    posts = s.mock.checkins
+    assert sorted(s.targets_of(posts)) == sorted([CHILD_A, CHILD_B]), f"wrong targets: {s.targets_of(posts)}"
+    for r in posts:
+        assert r["body"]["secret"] == "test-link-secret", f"secret not read from the link: {r['body'].get('secret')!r}"
+        assert r["body"]["school_id"] == SCHOOL_ID, f"school_id not read from the link: {r['body'].get('school_id')!r}"
+
+
 # ---------------------------------------------------------------------------
 # The schedule. The settings live in the shared store, where the menu's
 # "Set school days" and "Snooze until a date" put them, so a test writes the
@@ -796,6 +819,7 @@ TESTS = [
     test_a_room_with_no_state_stops,
     test_two_children_canceling_out_stops,
     test_a_rotated_secret_on_the_roster_call_recovers,
+    test_a_school_code_scanned_as_a_link_works,
     test_a_day_that_is_not_a_school_day_sends_nothing,
     test_a_school_day_named_by_three_letters_runs,
     test_nothing_stored_means_monday_to_friday,

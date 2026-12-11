@@ -143,8 +143,10 @@ about the wrong thing.
 **The school code is scanned, not typed.** `scanbarcode` returns decoded text
 in-process, so the QR code became something the check shortcuts read directly
 rather than a separate helper shortcut feeding the clipboard. The whole scanned
-blob is stored under one key and re-parsed on later runs, so `secret` and
-`school_id` share a single source and one code path extracts both. Scanning is
+string is stored under one key and re-parsed on later runs, so `secret` and
+`school_id` share a single source. It may be JSON or a check-in link, and one
+pattern (`school_code_pattern()`) reads either. "Show the school's code" always
+draws the link, because a phone's camera can open it. Scanning is
 interactive, so it sits behind an "is anything stored" check — the same shape as
 the sign-in prompt, and for the same reason. The menu's "Show the school's code"
 sits behind the same check and scans when it finds nothing to draw, so a phone

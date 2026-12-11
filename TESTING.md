@@ -78,6 +78,11 @@ it flaky. The fix is a row in `SEEDS` in shortcut-forge's `harness.py`, and
 since these dialogs are neither centered nor anchored to an edge, a consent
 with different wording is a new row rather than an offset on an existing one.
 
+**Every run stalls on "Allow … to connect to localhost?".** The suite picked a
+device whose screen is not 402×874 points, such as an iPhone 18 Pro Max, and
+the harness's dialog positions miss the button. Boot an iPhone 17 Pro; a booted
+device is preferred.
+
 **`idb` commands fail with `Failed to connect to companion`.** A stale
 registration for that device: `idb disconnect <udid>` clears it and the next
 command spawns a fresh companion. **Never `idb kill`** — it SIGKILLs every
@@ -96,7 +101,7 @@ real 2FA code. The suite refuses to be useful for that on purpose.
 Confirm it for yourself after a build:
 
 ```bash
-grep -c schools.mybrightwheel.com "dist-test/Brightwheel Attendance.xml"   # 0
+grep -c schools.mybrightwheel.com/api "dist-test/Brightwheel Attendance.xml"   # 0
 ```
 
 ## What the tests cover
@@ -112,6 +117,7 @@ grep -c schools.mybrightwheel.com "dist-test/Brightwheel Attendance.xml"   # 0
 | `a_code_sent_minutes_ago_is_not_sent_again` | Cancel the prompt, run again within ten minutes: the prompt comes back with no second send, and the send time is cleared once the code is accepted |
 | `a_code_on_the_clipboard_is_offered` | A six-digit clipboard prefills the prompt, and Done alone exchanges it. A pasted value carries provenance, so iOS asks before sending it ("send 1 text item to localhost?"), and the token it earns carries it on: four prompts in that run, one on the next, none on the one after, measured from an erased device. The test clears them and asserts the second follow-up run asks nothing. Every sign-in test sets the simulator's pasteboard first, by way of the Mac's own (`simctl pbcopy` copies nothing under Xcode 27; `pbsync` does), and the suite restores the Mac's clipboard when it finishes |
 | `test_setup_questions_commit_their_answers` | The import-question mechanism `dist/` depends on. A canary: broken from iOS 27.0 beta 5 through the 27.0 release, passing again on 27.2 beta 1 — see the support matrix |
+| `a_school_code_scanned_as_a_link_works` | The link form of the school's QR code: `secret` and `school_id` are read from its query string and sent |
 | `a_day_that_is_not_a_school_day_sends_nothing` | The school-days guard: with every day but today in the store, Check In makes no request at all |
 | `a_school_day_named_by_three_letters_runs` | The match is on the first three letters: a stored `Fri` on a Friday checks both children in |
 | `nothing_stored_means_monday_to_friday` | The default when "Set school days" has never run: a weekday runs, a weekend day does not. The one test whose expectation depends on the calendar |
@@ -128,19 +134,19 @@ checked in" is exactly "no POST reached `/checkins/`", which is a fact the mock
 holds; a notification only reports what the shortcut believes happened. The
 shortcut's own state is checked by reading Store Content back off the device.
 
-**The QR the menu draws is the one that was scanned.** Not judged by eye: the
-rendered image was pulled off the simulator and decoded with CoreImage's
-`CIDetectorTypeQRCode`, and the result compared to the `BrightwheelSchoolCode`
-string in the device's own store. Byte-identical, which is what makes
-re-seeding a second phone from it equivalent to standing at the door.
+**The QR the menu draws is the check-in link.** Not judged by eye: with the
+JSON form in the store, the rendered image was screenshotted off the simulator
+and decoded with Vision. It read as
+`https://schools.mybrightwheel.com/quick-scan-check-in?secret=…&school_id=…`,
+carrying the stored values.
 
 That check is a one-off rather than a suite test, because Quick Look has no
 on-disk state to assert against — the evidence is pixels, and the decode has to
 happen outside the device.
 
 **A dismissed scan is guarded but unmeasured.** The menu's scan branch counts
-its result before drawing, so an empty scan reaches the "Still no school code
-saved" notification instead of Generate QR Code. Whether iOS returns an empty
+its result before drawing, so an empty scan reaches the "No school code to
+show" notification instead of Generate QR Code. Whether iOS returns an empty
 string or stops the run outright when the scanner is dismissed has not been
 checked on a phone: the guard covers the first, and the second needs no cover.
 

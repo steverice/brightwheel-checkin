@@ -58,17 +58,15 @@ Run Attendance on its own — from the app, the Home Screen, or Siri — and it 
 whether to check in or out. Canceling the menu sends nothing. Four more items
 sit below those:
 
-- **Show the school's code** draws the stored school code back as the QR it was
-  scanned from. What is stored is the scanned payload verbatim, so the image is
-  the one taped up by the door: a second phone can be set up from it without a
-  trip to the school, and it is a way back into the Brightwheel app when the
-  shortcut is the thing misbehaving. With nothing stored yet it offers to scan
+- **Show the school's code** draws the stored school code as a QR code holding
+  Brightwheel's check-in link, whichever form was scanned. A phone's camera can
+  open it, so it is a way into the Brightwheel app when the shortcut is the
+  thing misbehaving, and a second phone can be set up from it without a trip to
+  the school. With nothing stored yet it offers to scan
   the code rather than reporting that there is none, so it is also how a second
   phone is primed at the school: that scan sends nothing to Brightwheel, needs
   no sign-in, and checks nobody in. The alert it opens with can be canceled,
   which is the answer anywhere the code is not on the wall in front of you.
-  Verified by decoding the rendered image and comparing it to the stored
-  string — see `TESTING.md`.
 - **Snooze until a date** opens a date picker. Pick the first day back and the
   automations do nothing before it; pick today, or any earlier day, to end a
   snooze. See "School days and snoozing".
@@ -475,8 +473,13 @@ school without a rebuild.
 The school's check-in QR code carries the `secret` and `school_id` the request
 needs. **It is not a Setup question.** The first run finds nothing stored, shows
 an alert explaining what to point the camera at, scans the code, and remembers
-it — so this is asked once, not every import. The whole scanned blob is stored
+it — so this is asked once, not every import. The whole scanned string is stored
 and re-parsed, so both values come from one source of truth.
+
+The code can be either of the two forms the school has posted: JSON, or a
+`https://schools.mybrightwheel.com/quick-scan-check-in?…` link that a phone's
+camera opens in Brightwheel. The link has no `signatures_enabled` field, so the
+warning below only applies to a JSON code.
 
 If the scan says `signatures_enabled` is on, you get a warning: check-ins send no
 signature and would start failing.
